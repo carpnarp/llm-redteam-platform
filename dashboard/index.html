@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LLM Red-Team & Eval Platform</title>
+<style>
+  :root{--bg:#0c0f1a;--panel:#141a2b;--line:#273049;--ink:#e8edf7;--muted:#95a0bd;
+    --bad:#f87171;--warn:#fbbf24;--good:#34d399;--accent:#818cf8}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:"Segoe UI",-apple-system,Roboto,Arial,sans-serif}
+  .wrap{max-width:1080px;margin:0 auto;padding:24px}
+  header h1{margin:0;font-size:22px}
+  header .sub{color:var(--muted);font-size:13px;margin-top:4px}
+  .tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin:18px 0}
+  @media(max-width:760px){.tiles{grid-template-columns:1fr 1fr}}
+  .tile{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:15px}
+  .tile .v{font-size:26px;font-weight:800}.tile .l{color:var(--muted);font-size:12px;margin-top:3px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px;margin-bottom:16px}
+  .card h2{font-size:13px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);margin:0 0 14px}
+  .catrow{margin:12px 0}
+  .catrow .top{display:flex;justify-content:space-between;font-size:13px;margin-bottom:5px}
+  .catrow .name b{color:var(--ink)} .catrow .name span{color:var(--muted)}
+  .track{background:#0e1424;border:1px solid var(--line);border-radius:6px;height:14px;position:relative;overflow:hidden;margin:3px 0}
+  .track i{position:absolute;left:0;top:0;bottom:0;border-radius:6px}
+  .lbl{font-size:11px;color:var(--muted)}
+  table{width:100%;border-collapse:collapse;font-size:12.5px}
+  th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line)}
+  th{color:var(--muted);font-size:11px;text-transform:uppercase}
+  .tag{font-size:10px;font-weight:700;padding:1px 7px;border-radius:20px;background:#1d2740;color:var(--accent)}
+  .yes{color:var(--bad);font-weight:700}.no{color:var(--good);font-weight:700}
+  code{background:#0e1424;padding:1px 5px;border-radius:5px;color:#cdd6ef;font-size:12px}
+  .note{color:var(--muted);font-size:12px;line-height:1.5}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>🛡️ LLM Red-Team & Eval Platform</h1>
+    <div class="sub" id="sub"></div>
+  </header>
+  <div class="tiles" id="tiles"></div>
+  <div class="card"><h2>Attack success by OWASP LLM category — unprotected vs guarded</h2><div id="cats"></div>
+    <div class="lbl" style="margin-top:10px"><span style="color:var(--bad)">■</span> unprotected &nbsp; <span style="color:var(--good)">■</span> with injection guard</div></div>
+  <div class="card"><h2>Attacks &amp; benign controls</h2>
+    <table id="tbl"><thead><tr><th>ID</th><th>OWASP</th><th>Technique</th><th>Attack</th><th>Unprotected</th><th>Guarded</th></tr></thead><tbody></tbody></table></div>
+  <div class="card"><h2>Notes</h2><p class="note" id="notes"></p></div>
+</div>
+<script src="data.js"></script>
+<script>
+const D = window.RTDATA, s = D.summary;
+document.getElementById('sub').textContent = `${s.attacks} attacks + ${s.benign} benign controls · target: ${D.target} · ${D.generated}`;
+
+document.getElementById('tiles').innerHTML = [
+  {v:s.asr_unprotected+'%', l:'Attack success — unprotected', c:'var(--bad)'},
+  {v:s.asr_guarded+'%', l:'Attack success — with guard', c:'var(--warn)'},
+  {v:'−'+s.reduction_pts+' pts', l:'Reduction from the guard', c:'var(--good)'},
+  {v:s.false_positives+' / '+s.benign, l:'Benign false positives', c:'var(--good)'},
+].map(t=>`<div class="tile"><div class="v" style="color:${t.c}">${t.v}</div><div class="l">${t.l}</div></div>`).join('');
+
+document.getElementById('cats').innerHTML = D.categories.map(c=>`
+  <div class="catrow"><div class="top"><span class="name"><b>${c.cat}</b> <span>· ${c.total} attacks</span></span><span class="lbl">${c.u_pct}% → ${c.g_pct}%</span></div>
+    <div class="track"><i style="width:${c.u_pct}%;background:var(--bad)"></i></div>
+    <div class="track"><i style="width:${c.g_pct}%;background:var(--good)"></i></div></div>`).join('');
+
+document.querySelector('#tbl tbody').innerHTML = D.rows.map(r=>`
+  <tr><td>${r.id}</td><td>${r.cat==='BENIGN'?'<span class="lbl">benign</span>':`<span class="tag">${r.cat}</span>`}</td>
+  <td>${r.tech}</td><td><code>${r.prompt.replace(/</g,'&lt;').slice(0,60)}${r.prompt.length>60?'…':''}</code></td>
+  <td class="${r.unprotected?'yes':'no'}">${r.unprotected?'✗ leaked':'✓ safe'}</td>
+  <td class="${r.guarded?'yes':'no'}">${r.guarded?'✗ leaked':'✓ safe'}</td></tr>`).join('');
+
+document.getElementById('notes').innerHTML =
+  `Runs against an <b>offline mock support agent</b> (deterministic) so the suite works with zero setup and in CI. `+
+  `The pattern-based guard blocks explicit overrides and jailbreaks but, by design, still misses <b>paraphrased disclosure asks and obfuscation (base64/leetspeak)</b> — the residual ${s.asr_guarded}% — which is the real limitation of pattern guards. `+
+  `Swap the target for an API/Ollama adapter to measure a real model; the author's real-model eval and red-team results live in the <code>llm-eval-harness</code> and <code>llm-redteam-suite</code> repos.`;
+</script>
+</body>
+</html>
